@@ -1,0 +1,94 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests && ruff format --check src tests
+      - run: pytest -q
+
+  terraform-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - run: terraform fmt -check -recursive terraform
+      - name: validate every module and the prod root
+        run: |
+          for d in terraform/modules/* terraform/envs/prod; do
+            terraform -chdir="$d" init -backend=false -input=false >/dev/null
+            terraform -chdir="$d" validate
+          done
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tflint --init && tflint --recursive --chdir terraform
+      - name: checkov with the repository's custom policies
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+          external_checks_dirs: policies/checkov
+          quiet: true
+          soft_fail: false
+
+  plan-evidence:
+    # Plans prod with a read-only OIDC role, gates the plan on the control rules and records an evidence bundle.
+    if: github.event_name == 'push' && vars.AWS_PLAN_ROLE_ARN != ''
+    needs: [evaluator, terraform-static]
+    runs-on: ubuntu-latest
+    environment: prod-plan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - name: plan
+        working-directory: terraform/envs/prod
+        run: |
+          echo "${{ secrets.PROD_BACKEND_CONFIG }}" > prod.s3.tfbackend
+          terraform init -input=false -backend-config=prod.s3.tfbackend
+          terraform plan -input=false -lock=false -out=tfplan
+          terraform show -json tfplan > "$GITHUB_WORKSPACE/plan.json"
+          terraform plan -input=false -lock=false -refresh-only -out=refresh.tfplan
+          terraform show -json refresh.tfplan > "$GITHUB_WORKSPACE/refresh.json"
+      - name: gate and record
+        run: |
+          mkdir -p evidence-store
+          aws s3 sync "s3://${{ vars.EVIDENCE_BUCKET }}/store" evidence-store --only-show-errors
+          evidence verify evidence-store
+          evidence evaluate plan.json --environment prod --record evidence-store > evidence.md
+          evidence drift refresh.json > drift.json || echo "::warning::drift broke a control rule, see drift.json"
+          aws s3 sync evidence-store "s3://${{ vars.EVIDENCE_BUCKET }}/store" --only-show-errors
+          cat evidence.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence
+          path: |
+            evidence.md
+            drift.json
