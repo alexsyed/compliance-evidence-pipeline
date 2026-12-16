@@ -1,0 +1,68 @@
+# Framework requirements in scope. Titles are paraphrased; `manual` names the evidence an auditor
+# expects for requirements no plan can prove. Mappings are an engineering starting point and are
+# reviewed with the compliance owner each audit cycle.
+
+frameworks:
+  pci:
+    name: PCI DSS v4.0
+    controls:
+      "1.3.1": {title: Inbound traffic to the cardholder data environment is restricted}
+      "3.5.1": {title: Stored account data is rendered unreadable}
+      "3.7.4": {title: Cryptographic keys are changed at the end of their cryptoperiod}
+      "4.2.1": {title: Strong cryptography protects data in transit}
+      "7.2.1": {title: Access is granted on least privilege}
+      "10.2.1": {title: Audit logs are enabled and active}
+      "10.3.2": {title: Audit logs are protected from modification}
+      "10.5.1": {title: Audit log history is retained for at least 12 months}
+      "12.10.1": {title: An incident response plan exists and is ready, manual: Incident response plan and last tabletop exercise record}
+  hipaa:
+    name: HIPAA Security Rule
+    controls:
+      "164.308(a)(7)(ii)(A)": {title: Data backup plan}
+      "164.312(a)(2)(iv)": {title: Encryption and decryption of ePHI}
+      "164.312(b)": {title: Audit controls}
+      "164.312(c)(1)": {title: Integrity of ePHI}
+      "164.312(e)(1)": {title: Transmission security}
+      "164.308(a)(1)(ii)(A)": {title: Risk analysis, manual: Current risk assessment signed by the security officer}
+  nist:
+    name: NIST SP 800-53 Rev. 5
+    controls:
+      AC-3: {title: Access enforcement}
+      AC-6: {title: Least privilege}
+      AU-2: {title: Event logging}
+      AU-9: {title: Protection of audit information}
+      AU-11: {title: Audit record retention}
+      CP-9: {title: System backup}
+      SC-7: {title: Boundary protection}
+      SC-8: {title: Transmission confidentiality and integrity}
+      SC-12: {title: Cryptographic key establishment and management}
+      SC-28: {title: Protection of information at rest}
+      SI-4: {title: System monitoring}
+      IR-4: {title: Incident handling, manual: Incident tickets with timeline and root cause for the period}
+  soc2:
+    name: SOC 2 (2017 Trust Services Criteria)
+    controls:
+      CC6.1: {title: Logical access security and encryption}
+      CC6.2: {title: User registration and deregistration, manual: Joiner and leaver tickets reconciled to the identity provider}
+      CC6.3: {title: Role-based access and least privilege}
+      CC6.6: {title: Protection against threats from outside the system boundary}
+      CC6.7: {title: Restricted transmission of data}
+      CC7.2: {title: Monitoring of system components for anomalies}
+      A1.2: {title: Backup and recovery infrastructure}
+  iso:
+    name: ISO/IEC 27001:2022 Annex A
+    controls:
+      "5.15": {title: Access control, manual: Access control policy and last quarterly access review}
+      "8.2": {title: Privileged access rights}
+      "8.3": {title: Information access restriction}
+      "8.13": {title: Information backup}
+      "8.15": {title: Logging}
+      "8.16": {title: Monitoring activities}
+      "8.20": {title: Network security}
+      "8.24": {title: Use of cryptography}
+
+# Which frameworks a data classification (the `data_classification` default tag) brings into scope.
+scopes:
+  pci-cde: [pci, nist, soc2, iso]
+  phi: [hipaa, nist, soc2, iso]
+  internal: [soc2, iso]

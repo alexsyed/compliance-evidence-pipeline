@@ -1,0 +1,16 @@
+# Mirrors DB-04 for Checkov in CI: Postgres parameter groups must force TLS.
+metadata:
+  id: CKV2_CEP_1
+  name: Ensure RDS Postgres parameter groups set rds.force_ssl to 1
+  category: ENCRYPTION
+definition:
+  and:
+    - cond_type: filter
+      attribute: resource_type
+      value: [aws_db_parameter_group]
+      operator: within
+    - cond_type: attribute
+      resource_types: [aws_db_parameter_group]
+      attribute: parameter[?(@.name=="rds.force_ssl")].value
+      operator: equals
+      value: "1"

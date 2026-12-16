@@ -1,0 +1,11 @@
+# Time-boxed exceptions. A waiver needs an approver, a ticket and an expiry date; an expired waiver
+# stops applying and fails the gate on its own. Resources may use shell-style globs.
+#
+# - id: WVR-2026-014
+#   rule: NET-03
+#   resource: module.network.aws_vpc_security_group_ingress_rule.vendor_sftp
+#   reason: Card processor pushes settlement files over SFTP from a published IP range until their API migration
+#   approver: security-lead
+#   ticket: SEC-412
+#   expires: 2027-03-31
+waivers: []

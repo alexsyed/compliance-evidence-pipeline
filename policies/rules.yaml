@@ -1,0 +1,185 @@
+# Rules evaluated against `terraform show -json` plans.
+#
+#   assert:   checks on the resource's own planned values
+#   related:  another resource must exist that points at this one (via: its attribute referencing us)
+#             or that this one points at (ref: our attribute referencing it), and pass its own checks
+#   check:    a named built-in for logic that does not fit assertions (e.g. parsing IAM policy JSON)
+#   when:     the rule only applies to resources matching these assertions
+#
+# Assertion ops: eq, ne, in, not_in, gte, lte, exists, contains, not_contains. A `*` in a path fans out
+# over list items; all items must pass unless `any: true`. Values only known after apply are "unknown".
+# `controls` maps each rule to framework requirements; titles live in controls.yaml.
+
+rules:
+  - id: KMS-01
+    title: Customer-managed keys rotate automatically
+    resource: aws_kms_key
+    assert:
+      - {path: enable_key_rotation, eq: true}
+    controls: [pci:3.7.4, nist:SC-12, soc2:CC6.1, iso:8.24]
+
+  - id: S3-01
+    title: S3 buckets are encrypted with a KMS key
+    resource: aws_s3_bucket
+    related:
+      type: aws_s3_bucket_server_side_encryption_configuration
+      via: bucket
+      assert:
+        - {path: "rule.*.apply_server_side_encryption_by_default.*.sse_algorithm", in: ["aws:kms", "aws:kms:dsse"]}
+        - {path: "rule.*.apply_server_side_encryption_by_default.*.kms_master_key_id", exists: true}
+    controls: [pci:3.5.1, hipaa:164.312(a)(2)(iv), nist:SC-28, soc2:CC6.1, iso:8.24]
+
+  - id: S3-02
+    title: S3 buckets block every form of public access
+    resource: aws_s3_bucket
+    related:
+      type: aws_s3_bucket_public_access_block
+      via: bucket
+      assert:
+        - {path: block_public_acls, eq: true}
+        - {path: block_public_policy, eq: true}
+        - {path: ignore_public_acls, eq: true}
+        - {path: restrict_public_buckets, eq: true}
+    controls: [nist:AC-3, soc2:CC6.1, iso:8.3]
+
+  - id: S3-03
+    title: S3 buckets keep object versions
+    resource: aws_s3_bucket
+    related:
+      type: aws_s3_bucket_versioning
+      via: bucket
+      assert:
+        - {path: "versioning_configuration.*.status", eq: Enabled}
+    controls: [nist:CP-9, soc2:A1.2, iso:8.13]
+
+  - id: LOG-01
+    title: CloudTrail records all regions and global services
+    resource: aws_cloudtrail
+    assert:
+      - {path: is_multi_region_trail, eq: true}
+      - {path: include_global_service_events, eq: true}
+    controls: [pci:10.2.1, hipaa:164.312(b), nist:AU-2, soc2:CC7.2, iso:8.15]
+
+  - id: LOG-02
+    title: CloudTrail log files are integrity-validated and encrypted
+    resource: aws_cloudtrail
+    assert:
+      - {path: enable_log_file_validation, eq: true}
+      - {path: kms_key_id, exists: true}
+    controls: [pci:10.3.2, hipaa:164.312(c)(1), nist:AU-9, iso:8.15]
+
+  - id: LOG-03
+    title: Audit log buckets are immutable for at least a year
+    resource: aws_s3_bucket
+    when:
+      - {path: object_lock_enabled, eq: true}
+    related:
+      type: aws_s3_bucket_object_lock_configuration
+      via: bucket
+      assert:
+        - {path: "rule.*.default_retention.*.mode", eq: COMPLIANCE}
+        - {path: "rule.*.default_retention.*.days", gte: {param: log_retention_days}}
+    controls: [pci:10.5.1, pci:10.3.2, nist:AU-11, nist:AU-9, iso:8.15]
+
+  - id: NET-01
+    title: VPC flow logs capture all traffic
+    resource: aws_vpc
+    related:
+      type: aws_flow_log
+      via: vpc_id
+      assert:
+        - {path: traffic_type, eq: ALL}
+    controls: [pci:10.2.1, nist:SI-4, soc2:CC7.2, iso:8.16]
+
+  - id: NET-02
+    title: The default security group allows nothing
+    resource: aws_default_security_group
+    assert:
+      - {path: ingress, eq: []}
+      - {path: egress, eq: []}
+    controls: [pci:1.3.1, nist:SC-7, soc2:CC6.6, iso:8.20]
+
+  - id: NET-03
+    title: Only HTTPS is reachable from the internet
+    resource: aws_vpc_security_group_ingress_rule
+    when:
+      - {path: cidr_ipv4, eq: 0.0.0.0/0}
+    assert:
+      - {path: from_port, eq: 443}
+      - {path: to_port, eq: 443}
+    controls: [pci:1.3.1, nist:SC-7, soc2:CC6.6, iso:8.20]
+
+  - id: NET-04
+    title: Subnets do not hand out public IPs
+    resource: aws_subnet
+    assert:
+      - {path: map_public_ip_on_launch, eq: false}
+    controls: [nist:SC-7, soc2:CC6.6]
+
+  - id: DB-01
+    title: Database storage is encrypted with a customer-managed key
+    resource: aws_db_instance
+    assert:
+      - {path: storage_encrypted, eq: true}
+      - {path: kms_key_id, exists: true}
+    controls: [pci:3.5.1, hipaa:164.312(a)(2)(iv), nist:SC-28, soc2:CC6.1, iso:8.24]
+
+  - id: DB-02
+    title: Databases are not reachable from the internet
+    resource: aws_db_instance
+    assert:
+      - {path: publicly_accessible, eq: false}
+    controls: [pci:1.3.1, nist:SC-7, soc2:CC6.6, iso:8.20]
+
+  - id: DB-03
+    title: Database backups are kept long enough and the instance cannot be deleted by accident
+    resource: aws_db_instance
+    assert:
+      - {path: backup_retention_period, gte: {param: backup_retention_days}}
+      - {path: deletion_protection, eq: true}
+      - {path: skip_final_snapshot, eq: false}
+    controls: [hipaa:164.308(a)(7)(ii)(A), nist:CP-9, soc2:A1.2, iso:8.13]
+
+  - id: DB-04
+    title: Database connections must use TLS
+    resource: aws_db_instance
+    related:
+      type: aws_db_parameter_group
+      ref: parameter_group_name
+      assert:
+        - {path: "parameter.*", contains: {name: rds.force_ssl, value: "1"}, any: true}
+    controls: [pci:4.2.1, hipaa:164.312(e)(1), nist:SC-8, soc2:CC6.7, iso:8.24]
+
+  - id: EKS-01
+    title: The Kubernetes API has no public endpoint
+    resource: aws_eks_cluster
+    assert:
+      - {path: "vpc_config.*.endpoint_public_access", eq: false}
+      - {path: "vpc_config.*.endpoint_private_access", eq: true}
+    controls: [pci:1.3.1, nist:SC-7, soc2:CC6.6]
+
+  - id: EKS-02
+    title: Kubernetes secrets are envelope-encrypted with KMS
+    resource: aws_eks_cluster
+    assert:
+      - {path: "encryption_config.*.resources", contains: secrets}
+      - {path: "encryption_config.*.provider.*.key_arn", exists: true}
+    controls: [hipaa:164.312(a)(2)(iv), nist:SC-28, soc2:CC6.1, iso:8.24]
+
+  - id: EKS-03
+    title: Kubernetes control-plane audit logs are shipped
+    resource: aws_eks_cluster
+    assert:
+      - {path: enabled_cluster_log_types, contains: audit}
+      - {path: enabled_cluster_log_types, contains: authenticator}
+    controls: [pci:10.2.1, hipaa:164.312(b), nist:AU-2, soc2:CC7.2, iso:8.15]
+
+  - id: IAM-01
+    title: No IAM policy grants every action on every resource
+    resource: [aws_iam_policy, aws_iam_role_policy, aws_iam_user_policy, aws_iam_group_policy]
+    check: iam_no_admin_wildcard
+    controls: [pci:7.2.1, nist:AC-6, soc2:CC6.3, iso:8.2]
+
+params:
+  log_retention_days: 365
+  backup_retention_days: 14
